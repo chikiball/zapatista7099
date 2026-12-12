@@ -49,6 +49,7 @@ import Layout from "../layouts/Layout.astro";
         <thead><tr class="bg-stone-100 text-left"><th class="p-2">Nama</th><th class="p-2">Panggilan</th><th class="p-2">Kota</th><th class="p-2">Kelas 1</th><th class="p-2">Kelas 2</th><th class="p-2">Kelas</th><th class="p-2">Pekerjaan</th><th class="p-2 w-20"></th></tr></thead>
         <tbody id="al-body"></tbody>
       </table></div>
+      <div id="al-pager" class="flex items-center justify-between gap-3 mt-3 text-sm text-stone-500"></div>
     </div>
 
     <!-- Users -->
@@ -278,13 +279,27 @@ import Layout from "../layouts/Layout.astro";
   function loadAlumni(){
     fetch('/api/admin/alumni',{credentials:'include'}).then(function(r){return r.json()}).then(function(d){alumniData=d;renderAlumni()});
   }
-  function filterAlumni(){renderAlumni()}
+  var alPage=0,AL_PER_PAGE=100;
+  function filterAlumni(){alPage=0;renderAlumni()}
+  function alumniGoto(p){alPage=p;renderAlumni();document.getElementById('tab-alumni').scrollIntoView()}
   function renderAlumni(){
     var q=(document.getElementById('al-search').value||'').toLowerCase();
     var f=alumniData.filter(function(a){return !q||a.name.toLowerCase().indexOf(q)>=0||(a.nickname||'').toLowerCase().indexOf(q)>=0});
-    document.getElementById('al-body').innerHTML=f.slice(0,100).map(function(a){
+    var pages=Math.max(1,Math.ceil(f.length/AL_PER_PAGE));
+    if(alPage>pages-1)alPage=pages-1;
+    var start=alPage*AL_PER_PAGE;
+    document.getElementById('al-body').innerHTML=f.slice(start,start+AL_PER_PAGE).map(function(a){
       return '<tr class="border-b hover:bg-stone-50"><td class="p-2">'+a.name+'</td><td class="p-2 text-stone-500">'+(a.nickname||'')+'</td><td class="p-2 text-stone-500">'+(a.city||'')+'</td><td class="p-2 text-stone-500">'+(a.class1||'')+'</td><td class="p-2 text-stone-500">'+(a.class2||'')+'</td><td class="p-2 text-stone-500">'+(a.class||'')+'</td><td class="p-2 text-stone-500">'+(a.job_title||'')+'</td><td class="p-2"><button type="button" onclick=\'editAlumni('+a.id+')\' class="text-amber-700 text-xs hover:underline">Edit</button> <button type="button" onclick=\'delAlumni('+a.id+')\' class="text-red-500 text-xs hover:underline ml-1">Del</button></td></tr>';
-    }).join('')+(f.length>100?'<tr><td colspan="6" class="p-2 text-center text-stone-400 text-xs">Showing 100 of '+f.length+'</td></tr>':'');
+    }).join('');
+    var btn='border rounded-lg px-3 py-1.5 hover:bg-stone-100 disabled:opacity-40 disabled:hover:bg-transparent';
+    document.getElementById('al-pager').innerHTML=f.length?
+      '<span>'+(start+1)+'–'+Math.min(start+AL_PER_PAGE,f.length)+' dari '+f.length+'</span>'
+      +(pages>1?'<span class="flex items-center gap-2">'
+        +'<button type="button" class="'+btn+'" onclick="alumniGoto('+(alPage-1)+')"'+(alPage===0?' disabled':'')+'>‹ Sebelumnya</button>'
+        +'<span>Hal '+(alPage+1)+' / '+pages+'</span>'
+        +'<button type="button" class="'+btn+'" onclick="alumniGoto('+(alPage+1)+')"'+(alPage>=pages-1?' disabled':'')+'>Berikutnya ›</button>'
+        +'</span>':'')
+      :'<span>Tidak ada alumni yang cocok</span>';
   }
 
   var editId=null;
