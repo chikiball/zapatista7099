@@ -1424,6 +1424,33 @@ app.get("/api/admin/users", adminMiddleware, (req, res) => {
   res.json(db.prepare("SELECT u.id, u.email, u.name, u.role, u.status, u.alumni_id, u.google_id, (u.password_hash IS NOT NULL) AS has_password, u.created_at, a.name as alumni_name FROM users u LEFT JOIN alumni a ON u.alumni_id = a.id ORDER BY u.created_at DESC").all());
 });
 
+// Users CSV export (admin). Never includes password_hash / unsubscribe_token.
+// UTF-8 BOM so Excel reads names with non-ASCII characters correctly; cells
+// starting with = + - @ are prefixed with ' to block spreadsheet formula injection.
+app.get("/api/admin/users/export", adminMiddleware, (req, res) => {
+  const rows = db.prepare(`SELECT u.id, u.email, u.name, u.role, u.status,
+      CASE WHEN u.google_id IS NOT NULL AND u.password_hash IS NOT NULL THEN 'Google+Email'
+           WHEN u.google_id IS NOT NULL THEN 'Google'
+           WHEN u.password_hash IS NOT NULL THEN 'Email' ELSE '' END AS login_method,
+      u.reg_class1, u.reg_class2, u.reg_class3, u.notify_email, u.tos_accepted_at, u.created_at,
+      u.alumni_id, a.name AS alumni_name, a.nickname, a.phone, a.class1, a.class2, a.class,
+      a.city, a.country, a.job_title, a.company, a.university
+    FROM users u LEFT JOIN alumni a ON u.alumni_id = a.id ORDER BY u.created_at DESC`).all();
+  const cols = rows.length ? Object.keys(rows[0]) : ["id", "email", "name"];
+  function cell(v) {
+    var s = v == null ? "" : String(v);
+    if (/^[=+\-@\t\r]/.test(s) && !/^\+?[\d\s\-().]+$/.test(s)) s = "'" + s; // phone numbers pass through
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  var csv = "﻿" + cols.join(",") + "\r\n";
+  rows.forEach(r => { csv += cols.map(c => cell(r[c])).join(",") + "\r\n"; });
+  var stamp = new Date().toISOString().slice(0, 10);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", "attachment; filename=users_export_" + stamp + ".csv");
+  res.setHeader("Cache-Control", "no-store");
+  res.send(csv);
+});
+
 app.put("/api/admin/users/:id", adminMiddleware, (req, res) => {
   const { role, status } = req.body;
   if (role) db.prepare("UPDATE users SET role = ? WHERE id = ?").run(role, req.params.id);

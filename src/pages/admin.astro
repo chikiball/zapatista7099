@@ -53,6 +53,7 @@ import Layout from "../layouts/Layout.astro";
 
     <!-- Users -->
     <div id="tab-users" class="hidden p-4 max-w-5xl mx-auto">
+      <div class="flex justify-end mb-3"><a href="/api/admin/users/export" class="inline-block bg-amber-800 text-white px-4 py-2 rounded-lg text-sm hover:bg-amber-900">📥 Export Users CSV</a></div>
       <div class="overflow-x-auto"><table class="w-full text-sm">
         <thead><tr class="bg-stone-100 text-left"><th class="p-2">Email</th><th class="p-2">Nama</th><th class="p-2">Login</th><th class="p-2">Status</th><th class="p-2">Role</th><th class="p-2">Terdaftar</th><th class="p-2 w-20"></th></tr></thead>
         <tbody id="usr-body"></tbody>
