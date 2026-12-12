@@ -128,6 +128,10 @@ import Layout from "../layouts/Layout.astro";
     <div id="tab-suggestions" class="hidden p-4 max-w-4xl mx-auto">
       <h3 class="text-lg font-bold mb-1">Usulan Kelas dari Alumni</h3>
       <p class="text-sm text-stone-500 mb-4">Usulan kelas untuk alumni yang field kelasnya masih kosong. Klik "Terapkan" untuk mengisi field aslinya.</p>
+      <div id="sugg-bulk" class="hidden mb-4"><div class="flex items-center justify-between gap-3 bg-sky-50 border border-sky-200 rounded-xl p-3">
+        <span id="sugg-bulk-info" class="text-sm text-sky-900"></span>
+        <button type="button" onclick="applyAllSuggestions()" class="shrink-0 text-sm bg-sky-600 text-white rounded-lg px-4 py-2 hover:bg-sky-700">Terapkan Semua</button>
+      </div></div>
       <div id="sugg-list"></div>
       <p id="sugg-empty" class="hidden text-stone-400 text-center py-8">Belum ada usulan kelas</p>
     </div>
@@ -191,6 +195,13 @@ import Layout from "../layouts/Layout.astro";
       var badge=document.getElementById('sugg-badge');
       if(groups.length){badge.textContent=groups.length;badge.classList.remove('hidden')}else{badge.classList.add('hidden')}
       var box=document.getElementById('sugg-list'),empty=document.getElementById('sugg-empty');
+      var bulk=document.getElementById('sugg-bulk');
+      suggApplicable=groups.filter(function(g){return g.winner!==null&&g.winner!==undefined}).length;
+      if(suggApplicable){
+        var nSkip=groups.length-suggApplicable;
+        document.getElementById('sugg-bulk-info').textContent=suggApplicable+' usulan siap diterapkan (nilai dengan suara terbanyak)'+(nSkip?' — '+nSkip+' dilewati karena seri / suara kurang':'');
+        bulk.classList.remove('hidden');
+      }else{bulk.classList.add('hidden')}
       if(!groups.length){box.innerHTML='';empty.classList.remove('hidden');return}
       empty.classList.add('hidden');
       box.innerHTML=groups.map(function(g){
@@ -208,6 +219,14 @@ import Layout from "../layouts/Layout.astro";
           +vals+'</div>';
       }).join('');
     });
+  }
+  var suggApplicable=0;
+  function applyAllSuggestions(){
+    if(!confirm('Terapkan '+suggApplicable+' usulan sekaligus? Setiap field kelas akan diisi/ditimpa dengan nilai usulan terbanyak. Usulan yang seri dilewati.'))return;
+    fetch('/api/admin/suggestions/apply-all',{method:'POST',credentials:'include'})
+      .then(function(r){return r.json()}).then(function(d){
+        if(d.success){alert(d.applied+' usulan diterapkan'+(d.skipped?', '+d.skipped+' dilewati':'')+'.');loadSuggestions();alumniData=[]}else{alert(d.error||'Gagal')}
+      });
   }
   function promoteSuggestion(alumniId,field,value){
     if(!confirm('Terapkan "'+value+'" sebagai '+SUGG_LABELS[field]+' alumni ini?'))return;

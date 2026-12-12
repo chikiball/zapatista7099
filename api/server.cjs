@@ -1368,7 +1368,10 @@ app.post("/api/admin/unlink/:id", adminMiddleware, (req, res) => {
 // Admin: crowd-sourced class suggestions, grouped by alumni + field, with vote
 // counts and suggester names for moderation. Includes corrections to fields
 // that are already filled (shows the current value alongside the suggestions).
-app.get("/api/admin/suggestions", adminMiddleware, (req, res) => {
+// Grouped suggestion tallies for the admin "Usulan Kelas" tab. current_votes
+// counts suggestions that AGREE with the current value (hidden from the list,
+// but used by apply-all so a re-run never flips a value to the runner-up).
+function adminSuggestionGroups() {
   const rows = db.prepare(`
     SELECT cs.target_alumni_id, cs.field, cs.value, cs.id AS suggestion_id,
            a.name AS alumni_name, a.nickname AS alumni_nick,
@@ -1385,23 +1388,53 @@ app.get("/api/admin/suggestions", adminMiddleware, (req, res) => {
     const cur = r[curCol[r.field]];
     const curStr = (cur === null || cur === undefined) ? "" : String(cur).trim();
     // Drop suggestions that just agree with the current value (no signal).
-    if (curStr !== "" && curStr === String(r.value).trim()) return;
     const key = r.target_alumni_id + ":" + r.field;
     if (!groups[key]) groups[key] = {
       alumni_id: r.target_alumni_id, alumni_name: r.alumni_name, alumni_nick: r.alumni_nick,
-      field: r.field, current: curStr, values: {}
+      field: r.field, current: curStr, current_votes: 0, values: {}
     };
     const g = groups[key];
+    if (curStr !== "" && curStr === String(r.value).trim()) { g.current_votes++; return; }
     if (!g.values[r.value]) g.values[r.value] = { value: r.value, count: 0, ids: [], suggesters: [] };
     g.values[r.value].count++;
     g.values[r.value].ids.push(r.suggestion_id);
     g.values[r.value].suggesters.push(r.suggester_name || r.suggester_email || "?");
   });
-  const out = Object.values(groups).map(g => ({
-    ...g,
-    values: Object.values(g.values).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)),
-  }));
-  res.json(out);
+  return Object.values(groups)
+    .filter(g => Object.keys(g.values).length) // only agreeing votes → nothing to review
+    .map(g => ({
+      ...g,
+      values: Object.values(g.values).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)),
+    }));
+}
+// The value apply-all would write for a group, or null: needs a strict winner
+// (no tie with the runner-up) that also out-votes the current value.
+function suggestionWinner(g) {
+  const top = g.values[0], second = g.values[1];
+  if (!top || (second && second.count === top.count)) return null;
+  if (top.count <= g.current_votes) return null;
+  if (!CLASS_OPTIONS[g.field] || !CLASS_OPTIONS[g.field].includes(top.value)) return null;
+  return top.value;
+}
+
+app.get("/api/admin/suggestions", adminMiddleware, (req, res) => {
+  res.json(adminSuggestionGroups().map(g => ({ ...g, winner: suggestionWinner(g) })));
+});
+
+// Admin: "Terapkan Semua" — promote every group's winning value in one transaction.
+// Ties / not-enough-votes are skipped and reported back.
+app.post("/api/admin/suggestions/apply-all", adminMiddleware, (req, res) => {
+  const groups = adminSuggestionGroups();
+  let applied = 0, skipped = 0;
+  db.transaction(() => {
+    groups.forEach(g => {
+      const v = suggestionWinner(g);
+      if (v === null) { skipped++; return; }
+      db.prepare("UPDATE alumni SET " + g.field + " = ? WHERE id = ?").run(v, g.alumni_id);
+      applied++;
+    });
+  })();
+  res.json({ success: true, applied, skipped });
 });
 
 // Admin: promote a suggested value into the real alumni field.
